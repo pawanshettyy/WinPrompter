@@ -13,9 +13,10 @@ import {
     FileText,
     HelpCircle,
     SkipBack,
+    Check,
 } from 'lucide-react'
 
-type SidebarTab = 'script' | 'settings' | 'support'
+type Tab = 'script' | 'settings' | 'support'
 
 export default function ControlApp() {
     const [script, setScript] = useState(
@@ -28,70 +29,62 @@ export default function ControlApp() {
         bgColor: '#121121',
         opacity: 85,
         speed: 5,
-        isMirrored: false,
+        isMirrored: true,
         isInverted: false,
     })
     const [isPlaying, setIsPlaying] = useState(false)
     const [isOverlayVisible, setIsOverlayVisible] = useState(true)
-    const [activeTab, setActiveTab] = useState<SidebarTab>('script')
-    const [elapsedSeconds, setElapsedSeconds] = useState(0)
+    const [activeTab, setActiveTab] = useState<Tab>('script')
+    const [elapsed, setElapsed] = useState(0)
 
-    // Timer
     useEffect(() => {
-        const interval = setInterval(() => {
-            setElapsedSeconds((s) => s + 1)
-        }, 1000)
-        return () => clearInterval(interval)
+        const t = setInterval(() => setElapsed((s) => s + 1), 1000)
+        return () => clearInterval(t)
     }, [])
 
-    const formatTime = (s: number) => {
+    const fmt = (s: number) => {
         const h = String(Math.floor(s / 3600)).padStart(2, '0')
         const m = String(Math.floor((s % 3600) / 60)).padStart(2, '0')
         const sec = String(s % 60).padStart(2, '0')
         return `${h}:${m}:${sec}`
     }
 
-    // Init data from main process
     useEffect(() => {
         // @ts-ignore
-        const removeInitListener = window.electron.ipcRenderer.on('init-data', (_event: any, data: any) => {
-            if (data.script) setScript(data.script)
-            if (data.settings && Object.keys(data.settings).length > 0) {
-                setSettings((prev) => ({ ...prev, ...data.settings }))
-            }
+        const off = window.electron.ipcRenderer.on('init-data', (_e: any, d: any) => {
+            if (d.script) setScript(d.script)
+            if (d.settings && Object.keys(d.settings).length > 0) setSettings((p) => ({ ...p, ...d.settings }))
         })
-        return () => { removeInitListener() }
+        return () => off()
     }, [])
 
-    // Sync script to overlay
     useEffect(() => {
         // @ts-ignore
         window.electron.ipcRenderer.send('script-update', script)
     }, [script])
 
-    // Sync settings to overlay
     useEffect(() => {
         // @ts-ignore
         window.electron.ipcRenderer.send('settings-update', settings)
     }, [settings])
 
-    const handlePlayPause = () => {
-        const next = !isPlaying
-        setIsPlaying(next)
+    const playPause = () => {
+        const n = !isPlaying
+        setIsPlaying(n)
         // @ts-ignore
-        window.electron.ipcRenderer.send('control-playback', next ? 'play' : 'pause')
+        window.electron.ipcRenderer.send('control-playback', n ? 'play' : 'pause')
     }
 
-    const handleReset = () => {
+    const reset = () => {
         setIsPlaying(false)
         // @ts-ignore
         window.electron.ipcRenderer.send('control-playback', 'reset')
     }
 
-    const handleOpenFile = async () => {
+    const openFile = async () => {
         // @ts-ignore
-        const file = await window.api.openFile()
-        if (file) setScript(file.content)
+        const f = await window.api.openFile()
+        if (f) setScript(f.content)
     }
 
     const toggleOverlay = () => {
@@ -100,385 +93,238 @@ export default function ControlApp() {
         window.electron.ipcRenderer.send('toggle-overlay')
     }
 
-    const wordCount = script.split(/\s+/).filter(Boolean).length
-    const readingMinutes = Math.ceil(wordCount / 150)
-    const readingFormatted = `${Math.floor(readingMinutes)}:${String((wordCount % 150) > 75 ? 30 : 0).padStart(2, '0')}`
+    const wc = script.split(/\s+/).filter(Boolean).length
+    const mins = (wc / 150).toFixed(0)
+    const secs = String(Math.round((wc / 150 - Math.floor(wc / 150)) * 60)).padStart(2, '0')
 
     return (
-        <div className="flex flex-col h-screen bg-[#0c0f1a] text-slate-200 font-display select-none overflow-hidden">
-            {/* ── Title Bar ── */}
-            <div className="h-9 bg-[#0e1221] flex items-center px-4 border-b border-white/5 shrink-0 drag-region">
-                <div className="flex items-center gap-2">
-                    <EyeOff size={14} className="text-primary" />
-                    <span className="text-[11px] font-bold uppercase tracking-widest text-slate-300">Invisible Teleprompter</span>
-                </div>
-                <div className="ml-auto flex gap-1">
-                    <button className="size-7 flex items-center justify-center hover:bg-white/5 rounded text-slate-500 text-xs">─</button>
-                    <button className="size-7 flex items-center justify-center hover:bg-white/5 rounded text-slate-500 text-xs">□</button>
-                    <button className="size-7 flex items-center justify-center hover:bg-red-500/20 rounded text-slate-500 hover:text-red-400 text-xs">✕</button>
-                </div>
+        <div style={{ display: 'flex', flexDirection: 'column', height: '100vh', background: '#0c0f1a', color: '#cbd5e1', fontFamily: "'Inter', 'Segoe UI', system-ui, sans-serif", fontSize: 13, overflow: 'hidden' }}>
+            {/* Title bar */}
+            <div style={{ height: 36, background: '#0e1221', borderBottom: '1px solid rgba(255,255,255,0.05)', display: 'flex', alignItems: 'center', padding: '0 16px', flexShrink: 0, WebkitAppRegion: 'drag' as any }}>
+                <EyeOff size={14} color="#5048e5" />
+                <span style={{ marginLeft: 8, fontSize: 11, fontWeight: 700, letterSpacing: 2, textTransform: 'uppercase', color: '#94a3b8' }}>Invisible Teleprompter</span>
             </div>
 
-            <div className="flex flex-1 min-h-0">
-                {/* ── Sidebar ── */}
-                <aside className="w-[160px] bg-[#0e1221] border-r border-white/5 flex flex-col p-4 gap-1 shrink-0">
-                    <SidebarItem
-                        icon={<FileText size={18} />}
-                        label="Script"
-                        active={activeTab === 'script'}
-                        onClick={() => setActiveTab('script')}
-                    />
-                    <SidebarItem
-                        icon={<SettingsIcon size={18} />}
-                        label="Settings"
-                        active={activeTab === 'settings'}
-                        onClick={() => setActiveTab('settings')}
-                    />
-                    <SidebarItem
-                        icon={<HelpCircle size={18} />}
-                        label="Support"
-                        active={activeTab === 'support'}
-                        onClick={() => setActiveTab('support')}
-                    />
+            <div style={{ display: 'flex', flex: 1, minHeight: 0 }}>
+                {/* Sidebar */}
+                <div style={{ width: 160, background: '#0e1221', borderRight: '1px solid rgba(255,255,255,0.05)', display: 'flex', flexDirection: 'column', padding: 16, gap: 4, flexShrink: 0 }}>
+                    <SideBtn icon={<FileText size={18} />} label="Script" active={activeTab === 'script'} onClick={() => setActiveTab('script')} />
+                    <SideBtn icon={<SettingsIcon size={18} />} label="Settings" active={activeTab === 'settings'} onClick={() => setActiveTab('settings')} />
+                    <SideBtn icon={<HelpCircle size={18} />} label="Support" active={activeTab === 'support'} onClick={() => setActiveTab('support')} />
 
-                    {/* Status Card */}
-                    <div className="mt-auto">
-                        <div className="bg-[#141829] border border-white/5 rounded-xl p-4 mb-4">
-                            <p className="text-[10px] font-extrabold uppercase tracking-[0.15em] text-primary mb-1">Status</p>
-                            <div className="flex items-center gap-2">
-                                <div className="size-2 rounded-full bg-green-500 animate-pulse" />
-                                <span className="text-xs font-semibold text-white">Live Overlay</span>
+                    <div style={{ marginTop: 'auto' }}>
+                        {/* Status Card */}
+                        <div style={{ background: '#141829', border: '1px solid rgba(255,255,255,0.05)', borderRadius: 12, padding: 16, marginBottom: 16 }}>
+                            <div style={{ fontSize: 9, fontWeight: 800, letterSpacing: 2, textTransform: 'uppercase', color: '#5048e5', marginBottom: 4 }}>Status</div>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                                <div style={{ width: 8, height: 8, borderRadius: '50%', background: '#22c55e', boxShadow: '0 0 6px #22c55e' }} />
+                                <span style={{ fontSize: 12, fontWeight: 600, color: '#fff' }}>Live Overlay</span>
                             </div>
                         </div>
-
-                        <div className="flex items-center gap-3 px-2">
-                            <div className="size-8 rounded-full bg-primary/20 flex items-center justify-center text-primary text-xs font-bold">P</div>
+                        {/* User */}
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '0 4px' }}>
+                            <div style={{ width: 32, height: 32, borderRadius: '50%', background: 'rgba(80,72,229,0.2)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#5048e5', fontSize: 12, fontWeight: 700 }}>P</div>
                             <div>
-                                <p className="text-[11px] font-bold text-white leading-none">Pro Speaker</p>
-                                <p className="text-[9px] text-slate-500">Speaker License</p>
+                                <div style={{ fontSize: 11, fontWeight: 700, color: '#fff' }}>Pro Speaker</div>
+                                <div style={{ fontSize: 9, color: '#64748b' }}>Speaker License</div>
                             </div>
                         </div>
                     </div>
-                </aside>
+                </div>
 
-                {/* ── Main Content ── */}
-                <div className="flex flex-1 min-w-0">
-                    {/* Script Editor Pane */}
-                    <div className="flex-[3] flex flex-col min-w-0 border-r border-white/5">
+                {/* Editor + Right Panel */}
+                <div style={{ display: 'flex', flex: 1, minWidth: 0 }}>
+                    {/* Editor Column */}
+                    <div style={{ flex: 3, display: 'flex', flexDirection: 'column', borderRight: '1px solid rgba(255,255,255,0.05)', minWidth: 0 }}>
                         {/* Editor Header */}
-                        <div className="h-14 flex items-center justify-between px-6 border-b border-white/5 shrink-0">
-                            <div className="flex items-center gap-3">
-                                <h2 className="text-base font-bold text-white">Script Editor</h2>
-                                <span className="px-2.5 py-0.5 text-[9px] font-bold uppercase tracking-wider rounded-full bg-primary/15 text-primary border border-primary/20">
-                                    Autosaved
-                                </span>
+                        <div style={{ height: 56, display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 24px', borderBottom: '1px solid rgba(255,255,255,0.05)', flexShrink: 0 }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                                <span style={{ fontSize: 16, fontWeight: 700, color: '#fff' }}>Script Editor</span>
+                                <span style={{ padding: '2px 10px', fontSize: 9, fontWeight: 700, letterSpacing: 1, textTransform: 'uppercase', borderRadius: 999, background: 'rgba(80,72,229,0.15)', color: '#5048e5', border: '1px solid rgba(80,72,229,0.2)' }}>Autosaved</span>
                             </div>
-                            <div className="flex items-center gap-2">
-                                <button className="p-2 hover:bg-white/5 rounded-lg text-slate-500 hover:text-slate-300 transition-colors">
-                                    <Undo size={16} />
-                                </button>
-                                <button className="p-2 hover:bg-white/5 rounded-lg text-slate-500 hover:text-slate-300 transition-colors">
-                                    <Redo size={16} />
-                                </button>
-                                <button
-                                    onClick={handleOpenFile}
-                                    className="ml-2 flex items-center gap-2 px-4 py-2 rounded-lg bg-primary text-white text-xs font-bold hover:brightness-110 active:scale-95 transition-all shadow-lg shadow-primary/20"
-                                >
-                                    <Save size={14} />
-                                    Save
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                                <button style={{ background: 'none', border: 'none', padding: 8, cursor: 'pointer', color: '#64748b', borderRadius: 8 }}><Undo size={16} /></button>
+                                <button style={{ background: 'none', border: 'none', padding: 8, cursor: 'pointer', color: '#64748b', borderRadius: 8 }}><Redo size={16} /></button>
+                                <button onClick={openFile} style={{ marginLeft: 8, display: 'flex', alignItems: 'center', gap: 8, padding: '8px 16px', borderRadius: 8, background: '#5048e5', color: '#fff', border: 'none', fontSize: 12, fontWeight: 700, cursor: 'pointer', boxShadow: '0 4px 12px rgba(80,72,229,0.3)' }}>
+                                    <Save size={14} /> Save
                                 </button>
                             </div>
                         </div>
 
-                        {/* Textarea */}
-                        <div className="flex-1 p-6 min-h-0">
-                            <div className="h-full bg-[#141829] border border-white/5 rounded-xl overflow-hidden flex flex-col">
+                        {/* Textarea Area */}
+                        <div style={{ flex: 1, padding: 24, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+                            <div style={{ flex: 1, background: '#141829', border: '1px solid rgba(255,255,255,0.05)', borderRadius: 12, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
                                 <textarea
-                                    className="flex-1 w-full bg-transparent p-6 text-[15px] leading-[1.8] text-slate-300 resize-none outline-none custom-scrollbar placeholder:text-slate-700"
                                     value={script}
                                     onChange={(e) => setScript(e.target.value)}
                                     placeholder="Compose your speech here..."
                                     spellCheck={false}
+                                    style={{
+                                        flex: 1, width: '100%', background: 'transparent', border: 'none', outline: 'none', resize: 'none',
+                                        padding: 24, fontSize: 15, lineHeight: 1.8, color: '#cbd5e1', fontFamily: 'inherit',
+                                    }}
                                 />
-                                <div className="h-10 flex items-center justify-end gap-6 px-6 border-t border-white/5 text-[10px] font-bold text-slate-500 uppercase tracking-widest shrink-0">
-                                    <span>Words: {wordCount}</span>
-                                    <span>Time: {readingFormatted} min</span>
+                                <div style={{ height: 40, display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 24, padding: '0 24px', borderTop: '1px solid rgba(255,255,255,0.05)', fontSize: 10, fontWeight: 700, color: '#475569', letterSpacing: 1.5, textTransform: 'uppercase', flexShrink: 0 }}>
+                                    <span>Words: {wc}</span>
+                                    <span>Time: {mins}:{secs} min</span>
                                 </div>
                             </div>
                         </div>
                     </div>
 
-                    {/* ── Right Panel ── */}
-                    <aside className="w-[280px] bg-[#0e1221] flex flex-col overflow-y-auto custom-scrollbar shrink-0">
-                        <div className="p-5 space-y-6">
-
-                            {/* Playback Control */}
-                            <Section title="Playback Control">
-                                <div className="flex items-center gap-2">
-                                    <button
-                                        className="flex-1 py-3 rounded-lg bg-[#141829] hover:bg-[#1a1e33] border border-white/5 flex flex-col items-center gap-1 transition-colors"
-                                    >
-                                        <SkipBack size={18} className="text-slate-400" />
-                                        <span className="text-[9px] font-bold text-slate-500">Start</span>
-                                    </button>
-                                    <button
-                                        onClick={handlePlayPause}
-                                        className="flex-[2] py-3 rounded-lg bg-[#1a1e33] hover:bg-[#222744] border border-primary/20 flex flex-col items-center gap-1 transition-colors"
-                                    >
-                                        {isPlaying ? <Pause size={22} className="text-white" /> : <Play size={22} className="text-white ml-0.5" />}
-                                        <span className="text-[10px] font-bold text-slate-300">{isPlaying ? 'Pause' : 'Play Script'}</span>
-                                    </button>
-                                    <button
-                                        onClick={handleReset}
-                                        className="flex-1 py-3 rounded-lg bg-[#141829] hover:bg-[#1a1e33] border border-white/5 flex flex-col items-center gap-1 transition-colors"
-                                    >
-                                        <RotateCcw size={18} className="text-slate-400" />
-                                        <span className="text-[9px] font-bold text-slate-500">Reset</span>
-                                    </button>
-                                </div>
-                            </Section>
-
-                            {/* Scroll Speed */}
-                            <Section title="">
-                                <SliderControl
-                                    icon="⚡"
-                                    label="Scroll Speed"
-                                    value={settings.speed}
-                                    suffix="x"
-                                    min={1}
-                                    max={20}
-                                    onChange={(v) => setSettings({ ...settings, speed: v })}
-                                    leftLabel="SLOW"
-                                    rightLabel="FAST"
-                                />
-
-                                <div className="mt-5" />
-
-                                <SliderControl
-                                    icon="𝐓𝐓"
-                                    label="Font Size"
-                                    value={settings.fontSize}
-                                    suffix="px"
-                                    min={16}
-                                    max={100}
-                                    onChange={(v) => setSettings({ ...settings, fontSize: v })}
-                                />
-
-                                <div className="mt-5" />
-
-                                <SliderControl
-                                    icon="◉"
-                                    label="Overlay Opacity"
-                                    value={settings.opacity}
-                                    suffix="%"
-                                    min={10}
-                                    max={100}
-                                    onChange={(v) => setSettings({ ...settings, opacity: v })}
-                                />
-                            </Section>
-
-                            {/* Font Family + Theme Colors */}
-                            <div className="grid grid-cols-2 gap-4">
-                                <div>
-                                    <p className="text-[9px] font-extrabold text-slate-500 uppercase tracking-[0.15em] mb-2">Font Family</p>
-                                    <select
-                                        value={settings.fontFamily}
-                                        onChange={(e) => setSettings({ ...settings, fontFamily: e.target.value })}
-                                        className="w-full bg-[#141829] border border-white/5 rounded-lg px-3 py-2 text-xs text-slate-300 outline-none cursor-pointer"
-                                    >
-                                        <option value="Inter">Inter (UI)</option>
-                                        <option value="Georgia">Georgia</option>
-                                        <option value="Courier New">Courier New</option>
-                                        <option value="Arial">Arial</option>
-                                        <option value="Times New Roman">Times New Roman</option>
-                                    </select>
-                                </div>
-                                <div>
-                                    <p className="text-[9px] font-extrabold text-slate-500 uppercase tracking-[0.15em] mb-2">Theme Colors</p>
-                                    <div className="flex gap-2 items-center">
-                                        <input
-                                            type="color"
-                                            value={settings.textColor}
-                                            onChange={(e) => setSettings({ ...settings, textColor: e.target.value })}
-                                            className="size-8 rounded-full bg-transparent border border-white/10 cursor-pointer"
-                                            title="Text color"
-                                        />
-                                        <input
-                                            type="color"
-                                            value={settings.bgColor}
-                                            onChange={(e) => setSettings({ ...settings, bgColor: e.target.value })}
-                                            className="size-8 rounded-full bg-transparent border border-white/10 cursor-pointer"
-                                            title="Background color"
-                                        />
-                                    </div>
-                                    <div className="flex gap-6 mt-1">
-                                        <span className="text-[8px] font-bold text-slate-600 uppercase">Text</span>
-                                        <span className="text-[8px] font-bold text-slate-600 uppercase">BG</span>
-                                    </div>
-                                </div>
-                            </div>
-
-                            {/* Toggles */}
-                            <div className="bg-[#141829] border border-white/5 rounded-xl divide-y divide-white/5">
-                                <ToggleRow
-                                    label="Mirror Mode"
-                                    description="Horizontal Flip (Teleprompter Glass)"
-                                    active={settings.isMirrored}
-                                    onToggle={() => setSettings({ ...settings, isMirrored: !settings.isMirrored })}
-                                />
-                                <ToggleRow
-                                    label="Invert Vertically"
-                                    description="Rotate text 180 degrees"
-                                    active={settings.isInverted}
-                                    onToggle={() => setSettings({ ...settings, isInverted: !settings.isInverted })}
-                                />
-                                <ToggleRow
-                                    label="Overlay Visibility"
-                                    description="Show/Hide the floating window"
-                                    active={isOverlayVisible}
-                                    onToggle={toggleOverlay}
-                                />
-                            </div>
-
-                            {/* Hotkeys */}
-                            <Section title="Hotkeys">
-                                <div className="grid grid-cols-2 gap-x-4 gap-y-2">
-                                    <HotkeyRow label="Play/Pause" keys="Space" />
-                                    <HotkeyRow label="Scroll Up/Dn" keys="Arrows" />
-                                    <HotkeyRow label="Reset Script" keys="R" />
-                                    <HotkeyRow label="Toggle Window" keys="C+S+T" />
-                                </div>
-                            </Section>
+                    {/* Right Panel */}
+                    <div style={{ width: 280, background: '#0e1221', overflowY: 'auto', flexShrink: 0, padding: 20 }}>
+                        {/* PLAYBACK CONTROL */}
+                        <SectionTitle>Playback Control</SectionTitle>
+                        <div style={{ display: 'flex', gap: 8, marginBottom: 24 }}>
+                            <PanelBtn icon={<SkipBack size={18} />} label="Start" onClick={() => { }} />
+                            <button onClick={playPause} style={{
+                                flex: 2, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 4,
+                                padding: '14px 0', background: '#1a1e33', border: '1px solid rgba(80,72,229,0.25)', borderRadius: 10, cursor: 'pointer', color: '#fff',
+                            }}>
+                                {isPlaying ? <Pause size={22} /> : <Play size={22} style={{ marginLeft: 2 }} />}
+                                <span style={{ fontSize: 10, fontWeight: 700 }}>{isPlaying ? 'Pause' : 'Play Script'}</span>
+                            </button>
+                            <PanelBtn icon={<RotateCcw size={18} />} label="Reset" onClick={reset} />
                         </div>
-                    </aside>
+
+                        {/* Sliders */}
+                        <Slider icon={<Check size={16} color="#5048e5" />} label="Scroll Speed" value={settings.speed} suffix="x" min={1} max={20} onChange={(v) => setSettings({ ...settings, speed: v })} lo="SLOW" hi="FAST" />
+                        <Slider icon={<span style={{ fontSize: 14, fontWeight: 800, color: '#5048e5' }}>𝐓𝐓</span>} label="Font Size" value={settings.fontSize} suffix="px" min={16} max={100} onChange={(v) => setSettings({ ...settings, fontSize: v })} />
+                        <Slider icon={<Eye size={16} color="#5048e5" />} label="Overlay Opacity" value={settings.opacity} suffix="%" min={10} max={100} onChange={(v) => setSettings({ ...settings, opacity: v })} />
+
+                        {/* Font Family + Colors */}
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16, marginTop: 20, marginBottom: 20 }}>
+                            <div>
+                                <SectionTitle>Font Family</SectionTitle>
+                                <select value={settings.fontFamily} onChange={(e) => setSettings({ ...settings, fontFamily: e.target.value })}
+                                    style={{ width: '100%', background: '#141829', border: '1px solid rgba(255,255,255,0.05)', borderRadius: 8, padding: '8px 12px', color: '#cbd5e1', fontSize: 12, outline: 'none', cursor: 'pointer' }}>
+                                    <option value="Inter">Inter (UI)</option>
+                                    <option value="Georgia">Georgia</option>
+                                    <option value="Courier New">Courier New</option>
+                                    <option value="Arial">Arial</option>
+                                </select>
+                            </div>
+                            <div>
+                                <SectionTitle>Theme Colors</SectionTitle>
+                                <div style={{ display: 'flex', gap: 8 }}>
+                                    <input type="color" value={settings.textColor} onChange={(e) => setSettings({ ...settings, textColor: e.target.value })} title="Text" style={{ width: 32, height: 32, borderRadius: '50%', border: '2px solid rgba(255,255,255,0.1)', cursor: 'pointer', background: 'transparent', padding: 0 }} />
+                                    <input type="color" value={settings.bgColor} onChange={(e) => setSettings({ ...settings, bgColor: e.target.value })} title="BG" style={{ width: 32, height: 32, borderRadius: '50%', border: '2px solid rgba(255,255,255,0.1)', cursor: 'pointer', background: 'transparent', padding: 0 }} />
+                                </div>
+                                <div style={{ display: 'flex', gap: 24, marginTop: 4, fontSize: 8, fontWeight: 700, color: '#475569', textTransform: 'uppercase' }}>
+                                    <span>Text</span><span>BG</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        {/* Toggles */}
+                        <div style={{ background: '#141829', border: '1px solid rgba(255,255,255,0.05)', borderRadius: 12, marginBottom: 20 }}>
+                            <Toggle label="Mirror Mode" desc="Horizontal Flip (Teleprompter Glass)" on={settings.isMirrored} onToggle={() => setSettings({ ...settings, isMirrored: !settings.isMirrored })} />
+                            <div style={{ height: 1, background: 'rgba(255,255,255,0.05)' }} />
+                            <Toggle label="Invert Vertically" desc="Rotate text 180 degrees" on={settings.isInverted} onToggle={() => setSettings({ ...settings, isInverted: !settings.isInverted })} />
+                            <div style={{ height: 1, background: 'rgba(255,255,255,0.05)' }} />
+                            <Toggle label="Overlay Visibility" desc="Show/Hide the floating window" on={isOverlayVisible} onToggle={toggleOverlay} />
+                        </div>
+
+                        {/* Hotkeys */}
+                        <SectionTitle>Hotkeys</SectionTitle>
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px 16px' }}>
+                            <HK label="Play/Pause" k="Space" />
+                            <HK label="Scroll Up/Dn" k="Arrows" />
+                            <HK label="Reset Script" k="R" />
+                            <HK label="Toggle Window" k="C+S+T" />
+                        </div>
+                    </div>
                 </div>
             </div>
 
-            {/* ── Footer / Status Bar ── */}
-            <div className="h-7 bg-[#0a0d18] border-t border-white/5 flex items-center justify-between px-5 shrink-0">
-                <div className="flex items-center gap-4 text-[9px] font-bold text-slate-600 uppercase tracking-widest">
-                    <span className="flex items-center gap-1.5">
-                        <span className="text-slate-500">■</span> Connected to Overlay 01
-                    </span>
-                    <span className="flex items-center gap-1.5">
-                        <span className="text-slate-500">⏱</span> {formatTime(elapsedSeconds)}
-                    </span>
+            {/* Footer */}
+            <div style={{ height: 28, background: '#0a0d18', borderTop: '1px solid rgba(255,255,255,0.05)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 20px', flexShrink: 0 }}>
+                <div style={{ display: 'flex', gap: 16, fontSize: 9, fontWeight: 700, color: '#475569', textTransform: 'uppercase', letterSpacing: 1.5 }}>
+                    <span>■ Connected to Overlay 01</span>
+                    <span>⏱ {fmt(elapsed)}</span>
                 </div>
-                <span className="text-[9px] font-bold text-slate-600 uppercase tracking-widest">
-                    V2.4.0 • Invisible Teleprompter Pro
-                </span>
+                <span style={{ fontSize: 9, fontWeight: 700, color: '#475569', textTransform: 'uppercase', letterSpacing: 1.5 }}>V2.4.0 • Invisible Teleprompter Pro</span>
             </div>
         </div>
     )
 }
 
-/* ── Sub-components ── */
+/* ── Sub Components ── */
 
-function SidebarItem({ icon, label, active, onClick }: { icon: React.ReactNode; label: string; active: boolean; onClick: () => void }) {
+function SideBtn({ icon, label, active, onClick }: { icon: React.ReactNode; label: string; active: boolean; onClick: () => void }) {
     return (
-        <button
-            onClick={onClick}
-            className={`flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold transition-colors w-full text-left ${active ? 'bg-primary/10 text-primary' : 'text-slate-500 hover:bg-white/5 hover:text-slate-300'
-                }`}
-        >
-            {icon}
-            {label}
+        <button onClick={onClick} style={{
+            display: 'flex', alignItems: 'center', gap: 12, padding: '10px 12px', borderRadius: 8, border: 'none',
+            background: active ? 'rgba(80,72,229,0.12)' : 'transparent', color: active ? '#5048e5' : '#64748b',
+            fontWeight: 600, fontSize: 13, cursor: 'pointer', width: '100%', textAlign: 'left',
+        }}>
+            {icon}{label}
         </button>
     )
 }
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
+function SectionTitle({ children }: { children: React.ReactNode }) {
+    return <div style={{ fontSize: 9, fontWeight: 800, color: '#64748b', textTransform: 'uppercase', letterSpacing: 2, marginBottom: 10 }}>{children}</div>
+}
+
+function PanelBtn({ icon, label, onClick }: { icon: React.ReactNode; label: string; onClick: () => void }) {
     return (
-        <div>
-            {title && (
-                <h3 className="text-[9px] font-extrabold text-slate-500 uppercase tracking-[0.15em] mb-3">{title}</h3>
-            )}
-            {children}
-        </div>
+        <button onClick={onClick} style={{
+            flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4, padding: '14px 0',
+            background: '#141829', border: '1px solid rgba(255,255,255,0.05)', borderRadius: 10, cursor: 'pointer', color: '#94a3b8',
+        }}>
+            {icon}
+            <span style={{ fontSize: 9, fontWeight: 700 }}>{label}</span>
+        </button>
     )
 }
 
-function SliderControl({
-    icon,
-    label,
-    value,
-    suffix,
-    min,
-    max,
-    onChange,
-    leftLabel,
-    rightLabel,
-}: {
-    icon: string
-    label: string
-    value: number
-    suffix: string
-    min: number
-    max: number
-    onChange: (v: number) => void
-    leftLabel?: string
-    rightLabel?: string
+function Slider({ icon, label, value, suffix, min, max, onChange, lo, hi }: {
+    icon: React.ReactNode; label: string; value: number; suffix: string; min: number; max: number; onChange: (v: number) => void; lo?: string; hi?: string
 }) {
     return (
-        <div>
-            <div className="flex justify-between items-center mb-2">
-                <span className="text-xs font-bold text-slate-300 flex items-center gap-2">
-                    <span className="text-primary text-sm">{icon}</span> {label}
-                </span>
-                <span className="text-xs font-bold text-primary">{value}{suffix}</span>
+        <div style={{ marginBottom: 16 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                <span style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, fontWeight: 700, color: '#cbd5e1' }}>{icon} {label}</span>
+                <span style={{ fontSize: 12, fontWeight: 700, color: '#5048e5' }}>{value}{suffix}</span>
             </div>
-            <input
-                type="range"
-                min={min}
-                max={max}
-                value={value}
-                onChange={(e) => onChange(parseInt(e.target.value))}
-                className="w-full h-1.5 bg-[#1e2240] rounded-full appearance-none cursor-pointer accent-primary"
-            />
-            {leftLabel && rightLabel && (
-                <div className="flex justify-between mt-1">
-                    <span className="text-[8px] font-bold text-slate-600 uppercase">{leftLabel}</span>
-                    <span className="text-[8px] font-bold text-slate-600 uppercase">{rightLabel}</span>
+            <input type="range" min={min} max={max} value={value} onChange={(e) => onChange(parseInt(e.target.value))}
+                style={{ width: '100%', height: 6, borderRadius: 999, background: '#1e2240', outline: 'none', cursor: 'pointer', accentColor: '#5048e5' }} />
+            {lo && hi && (
+                <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 4, fontSize: 8, fontWeight: 700, color: '#475569', textTransform: 'uppercase' }}>
+                    <span>{lo}</span><span>{hi}</span>
                 </div>
             )}
         </div>
     )
 }
 
-function ToggleRow({
-    label,
-    description,
-    active,
-    onToggle,
-}: {
-    label: string
-    description: string
-    active: boolean
-    onToggle: () => void
-}) {
+function Toggle({ label, desc, on, onToggle }: { label: string; desc: string; on: boolean; onToggle: () => void }) {
     return (
-        <div className="flex items-center justify-between px-4 py-3">
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 16px' }}>
             <div>
-                <p className="text-xs font-bold text-white">{label}</p>
-                <p className="text-[9px] text-slate-500">{description}</p>
+                <div style={{ fontSize: 12, fontWeight: 700, color: '#fff' }}>{label}</div>
+                <div style={{ fontSize: 9, color: '#64748b' }}>{desc}</div>
             </div>
-            <button
-                onClick={onToggle}
-                className={`w-10 h-[22px] rounded-full p-[3px] transition-colors ${active ? 'bg-primary' : 'bg-slate-700'}`}
-            >
-                <div className={`size-4 rounded-full bg-white transition-transform ${active ? 'translate-x-4' : ''}`} />
+            <button onClick={onToggle} style={{
+                width: 40, height: 22, borderRadius: 999, padding: 3, border: 'none', cursor: 'pointer',
+                background: on ? '#5048e5' : '#334155', transition: 'background 0.2s',
+            }}>
+                <div style={{
+                    width: 16, height: 16, borderRadius: '50%', background: '#fff',
+                    transform: on ? 'translateX(18px)' : 'translateX(0)', transition: 'transform 0.2s',
+                }} />
             </button>
         </div>
     )
 }
 
-function HotkeyRow({ label, keys }: { label: string; keys: string }) {
+function HK({ label, k }: { label: string; k: string }) {
     return (
-        <div className="flex items-center justify-between">
-            <span className="text-[9px] font-bold text-slate-500 uppercase">{label}</span>
-            <kbd className="px-2 py-0.5 bg-[#1a1e33] border border-white/10 rounded text-[10px] font-bold text-slate-300">
-                {keys}
-            </kbd>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+            <span style={{ fontSize: 9, fontWeight: 700, color: '#64748b', textTransform: 'uppercase' }}>{label}</span>
+            <span style={{ padding: '2px 8px', background: '#1a1e33', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 4, fontSize: 10, fontWeight: 700, color: '#cbd5e1' }}>{k}</span>
         </div>
     )
 }
